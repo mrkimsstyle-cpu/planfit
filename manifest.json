@@ -1,0 +1,13 @@
+{
+  "name": "운동 기록",
+  "short_name": "운동 기록",
+  "description": "개인용 운동 기록 앱. 오프라인 실행, 기기 로컬 저장.",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0d0f13",
+  "theme_color": "#0d0f13",
+  "icons": [{ "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
