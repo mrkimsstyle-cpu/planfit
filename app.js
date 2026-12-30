@@ -21,7 +21,7 @@
 
 /* ---------- 1. 상수 ---------- */
 const APP_ID = 'planfit-proto';
-const APP_VERSION = '0.4.1';
+const APP_VERSION = '0.5.0';
 const SCHEMA = 1;
 const DB_NAME = 'planfit-proto-db';
 const DB_VERSION = 1;
@@ -593,11 +593,17 @@ function imageUrlsFor(ex) {
 const EXERCISE_VIDEO_BASE = './videos/';
 const EXERCISE_VIDEO_EXT = '.mp4.b64';
 const EXERCISE_VIDEOS = {
+  'ex-01': 'barbell-bench-press',
+  'ex-02': 'incline-dumbbell-press',
+  'ex-03': 'chest-press-machine',
+  'ex-04': 'pec-deck-fly',
   'ex-14': 'barbell-squat',
   'ex-15': 'leg-press',
+  'ex-16': 'leg-extension',
   'ex-17': 'leg-curl',
   'ex-18': 'romanian-deadlift',
   'ex-19': 'dumbbell-lunge',
+  'ex-20': 'hip-abduction-machine',
   'ex-21': 'calf-raise',
 };
 
