@@ -21,7 +21,7 @@
 
 /* ---------- 1. 상수 ---------- */
 const APP_ID = 'planfit-proto';
-const APP_VERSION = '0.3.0';
+const APP_VERSION = '0.4.1';
 const SCHEMA = 1;
 const DB_NAME = 'planfit-proto-db';
 const DB_VERSION = 1;
@@ -502,15 +502,22 @@ const EXERCISE_GUIDES = {
   },
 };
 
-/** 운동 방법 조회. 종목 id 또는 종목 객체를 받는다. 직접 추가한 종목·없는 id는 null. */
-function guideFor(ex) {
+/** 코드 상수(가이드·이미지·영상) 조회용 키. 종목 id 또는 종목 객체를 받아, 표에 있는 기본 종목 id면 그 id를, 아니면 null.
+ *  직접 추가한 종목은 id가 겹쳐도 null. 이름이 아니라 id 기준이라 종목 이름을 바꿔도 유지된다. */
+function builtinKey(table, ex) {
   if (ex == null) return null;
   if (typeof ex === 'object') {
     if (ex.custom) return null;
     ex = ex.id;
   }
   if (typeof ex !== 'string') return null;
-  return Object.prototype.hasOwnProperty.call(EXERCISE_GUIDES, ex) ? EXERCISE_GUIDES[ex] : null;
+  return Object.prototype.hasOwnProperty.call(table, ex) ? ex : null;
+}
+
+/** 운동 방법 조회. 종목 id 또는 종목 객체를 받는다. 직접 추가한 종목·없는 id는 null. */
+function guideFor(ex) {
+  const id = builtinKey(EXERCISE_GUIDES, ex);
+  return id ? EXERCISE_GUIDES[id] : null;
 }
 
 /* 자세 이미지(시작/끝 2장). 기본 종목 id → free-exercise-db 종목 id.
@@ -567,15 +574,46 @@ const EXERCISE_IMAGES_PORTRAIT = ['ex-11', 'ex-36'];
 
 /** 자세 이미지 URL [시작, 끝] 조회. guideFor와 같은 규칙: 종목 id 또는 종목 객체, 직접 추가한 종목·없는 id는 null. */
 function imageUrlsFor(ex) {
-  if (ex == null) return null;
-  if (typeof ex === 'object') {
-    if (ex.custom) return null;
-    ex = ex.id;
-  }
-  if (typeof ex !== 'string') return null;
-  if (!Object.prototype.hasOwnProperty.call(EXERCISE_IMAGES, ex)) return null;
-  const dir = EXERCISE_IMAGE_BASE + EXERCISE_IMAGES[ex] + '/';
+  const id = builtinKey(EXERCISE_IMAGES, ex);
+  if (!id) return null;
+  const dir = EXERCISE_IMAGE_BASE + EXERCISE_IMAGES[id] + '/';
   return [dir + '0.jpg', dir + '1.jpg'];
+}
+
+/* 운동 방법 영상. 기본 종목 id → videos/ 폴더의 파일 이름(확장자 제외). 영상이 있는 종목은 자세 이미지 대신 영상을 보여 준다.
+ * [배포 형식] 배포(푸시) 도구가 UTF-8 텍스트만 받아 mp4를 올릴 수 없어서, 영상은 base64 텍스트 videos/<이름>.mp4.b64 로 배포한다.
+ *   앱은 .mp4를 직접 참조하지 않는다. 화면에 붙은 뒤 .b64를 fetch → 디코딩 → blob URL로 재생한다(아래 hydrateGuideVideos).
+ *   mp4 원본(480×854 세로, 소리 없음)은 videos/ 에 그대로 둔다(로컬 보관·재변환용, 배포되지 않아도 된다).
+ *   .b64는 같은 출처 파일이고, 프리캐시하지 않고 서비스워커가 본 것만 런타임 캐시한다(sw.js VIDEO_CACHE).
+ * [영상 추가] ① videos/<이름>.mp4 를 넣는다(이름은 영문 소문자·숫자·하이픈)  ② python3 tools/make_video_b64.py 로 .b64를 만든다
+ *   ③ 아래 표에 한 줄 추가한다  ④ python3 tools/check_video_b64.py 와 node tests/logic.test.js 로 확인한다
+ *   (테스트가 videos/ 폴더와 이 표가 정확히 맞는지, .b64를 디코딩하면 mp4와 같은지 본다).
+ * [캐시 버전] 영상 추가는 app.js를 고치는 일이므로 여느 수정처럼 sw.js의 CACHE_VERSION(과 위 APP_VERSION)을 올린다. VIDEO_CACHE는 그대로 둔다.
+ *   같은 이름으로 영상 내용을 바꿨으면(.b64 다시 만듦) sw.js의 VIDEO_CACHE 숫자를 올려야 이미 받아 둔 기기에 반영된다(캐시 우선이라서). */
+const EXERCISE_VIDEO_BASE = './videos/';
+const EXERCISE_VIDEO_EXT = '.mp4.b64';
+const EXERCISE_VIDEOS = {
+  'ex-14': 'barbell-squat',
+  'ex-15': 'leg-press',
+  'ex-17': 'leg-curl',
+  'ex-18': 'romanian-deadlift',
+  'ex-19': 'dumbbell-lunge',
+  'ex-21': 'calf-raise',
+};
+
+/** 운동 방법 영상의 base64 텍스트 경로(./videos/<이름>.mp4.b64) 조회. <video src>에 바로 넣는 주소가 아니다(받아서 디코딩해야 한다).
+ *  guideFor와 같은 규칙: 종목 id 또는 종목 객체, 직접 추가한 종목·영상 없는 종목·없는 id는 null. */
+function videoUrlFor(ex) {
+  const id = builtinKey(EXERCISE_VIDEOS, ex);
+  return id ? EXERCISE_VIDEO_BASE + EXERCISE_VIDEOS[id] + EXERCISE_VIDEO_EXT : null;
+}
+/** base64 텍스트 → 바이트(Uint8Array). 공백·줄바꿈은 지우고 디코딩한다. base64가 아니거나 비어 있으면 예외. */
+function b64ToBytes(text) {
+  const bin = atob(String(text).replace(/\s+/g, ''));
+  if (!bin.length) throw new Error('빈 base64 데이터');
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
 }
 
 /* ---------- 2. 순수 로직 ---------- */
@@ -785,7 +823,8 @@ function validateBackup(obj) {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     APP_ID, SCHEMA, PARTS, DEFAULT_EXERCISES, seedExercises, EXERCISE_GUIDES, guideFor,
-    EXERCISE_IMAGE_BASE, EXERCISE_IMAGES, EXERCISE_IMAGES_PORTRAIT, imageUrlsFor, round2, fmtKg, parseWeight, parseReps,
+    EXERCISE_IMAGE_BASE, EXERCISE_IMAGES, EXERCISE_IMAGES_PORTRAIT, imageUrlsFor,
+    EXERCISE_VIDEO_BASE, EXERCISE_VIDEO_EXT, EXERCISE_VIDEOS, videoUrlFor, b64ToBytes, round2, fmtKg, parseWeight, parseReps,
     remainingMs, fmtClock, fmtElapsed, fmtDur, dateKey, evaluateProgression, buildPrefillSets, validateBackup,
   };
 }
@@ -1399,6 +1438,7 @@ function openSheet(html, opts) {
   }
   root.innerHTML = '<div class="backdrop" data-act="sheet-close"></div><div class="sheet" role="dialog" aria-modal="true">' + html + '</div>';
   root.hidden = false;
+  hydrateGuideVideos(root);
   sheet = { resolve: (opts && opts.resolve) || null, hasEntry };
   const f = root.querySelector('[data-focus]');
   if (f) { try { f.focus(); } catch (e) { /* 무시 */ } }
@@ -1457,6 +1497,7 @@ function render() {
   view.querySelectorAll('[data-scroll]').forEach(el => { keep[el.dataset.scroll] = [el.scrollTop, el.scrollLeft]; });
   document.body.classList.toggle('in-workout', route.name === 'workout');
   view.innerHTML = VIEWS[route.name]();
+  hydrateGuideVideos(view);
   view.querySelectorAll('[data-scroll]').forEach(el => {
     const k = keep[el.dataset.scroll];
     if (k) { el.scrollTop = k[0]; el.scrollLeft = k[1]; }
@@ -1596,7 +1637,7 @@ function exerciseRowHtml(e, last, selected) {
     '<button class="icon-btn star' + (e.favorite ? ' on' : '') + '" data-act="ex-fav" data-id="' + esc(e.id) + '" aria-pressed="' + !!e.favorite + '" aria-label="즐겨찾기">' + icon('star') + '</button></div>';
 }
 /** 자세 이미지 블록(시작/끝 2장을 겹쳐 놓고 CSS 애니메이션으로 번갈아 보인다. JS 타이머 없음).
- *  로드 실패는 onGuideImgError가 처리한다. 매핑이 없는 종목은 빈 문자열. */
+ *  로드 실패는 onGuideMediaError가 처리한다. 매핑이 없는 종목(또는 e가 없을 때)은 빈 문자열. */
 function guideImagesHtml(e) {
   const urls = imageUrlsFor(e);
   if (!urls) return '';
@@ -1605,22 +1646,97 @@ function guideImagesHtml(e) {
   return '<div class="guide-img' + (EXERCISE_IMAGES_PORTRAIT.indexOf(e.id) >= 0 ? ' portrait' : '') + '">' +
     img('guide-pic-a', urls[0], '시작 자세') + img('guide-pic-b', urls[1], '끝 자세') + '</div>';
 }
-/** 자세 이미지 로드 실패(오프라인·404 등): 깨진 아이콘이나 빈 상자가 남지 않게 한다.
- *  실패한 장은 지우고, 한 장이 남으면 그 장만 정적으로(.single), 둘 다 실패하면 블록 전체를 숨긴다.
+/** "움직임 줄이기" 설정 여부. 영상은 CSS로 멈출 수 없어서 그릴 때 한 번 확인한다. */
+function reducedMotion() {
+  try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (err) { return false; }
+}
+/** 운동 방법 영상 블록(소리 없이 자동·반복 재생, 전체 화면으로 넘어가지 않게 playsinline). 영상이 없는 종목은 빈 문자열.
+ *  "움직임 줄이기"면 자동 재생하지 않고 재생 버튼(controls)을 보여 준다.
+ *  src는 넣지 않는다: 영상은 base64 텍스트로 배포되므로 data-b64에 경로만 두고, 화면에 붙은 뒤 hydrateGuideVideos가 받아 채운다.
+ *  실패하면 자세 이미지로 바꾼다(guideVideoFallback). 그때 종목을 찾을 수 있게 상자에 data-id를 둔다. */
+function guideVideoHtml(e) {
+  const url = videoUrlFor(e);
+  if (!url) return '';
+  return '<div class="guide-img guide-video" data-id="' + esc(e.id) + '">' +
+    '<video class="guide-vid"' + (reducedMotion() ? ' controls' : ' autoplay') + ' loop muted playsinline preload="metadata"' +
+    ' data-b64="' + esc(url) + '" aria-label="' + esc(e.name + ' 동작 영상') + '"></video></div>';
+}
+/* 영상 메모리 캐시: .b64 경로 → blob URL을 주는 Promise. 같은 영상을 다시 볼 때 fetch·디코딩을 되풀이하지 않는다.
+ * blob URL은 revoke하지 않는다(다시 쓰려고 들고 있는 것이고, 영상이 몇 개뿐이라 부담이 없다. 페이지를 닫으면 사라진다).
+ * 실패한 Promise는 캐시에서 지워, 다음에 그 종목을 열 때(예: 다시 온라인) 새로 시도한다. */
+const videoBlobUrls = new Map();
+/** .b64 경로 → blob URL(Promise). fetch → 텍스트 → base64 디코딩 → Blob(video/mp4) → blob URL. 받기 실패·404·디코딩 오류는 reject. */
+function videoBlobUrl(path) {
+  const cached = videoBlobUrls.get(path);
+  if (cached) return cached;
+  const p = Promise.resolve()
+    .then(() => fetch(path))
+    .then(res => {
+      if (!res || !res.ok) throw new Error('영상을 받지 못함: ' + path + ' (' + (res ? res.status : '응답 없음') + ')');
+      return res.text();
+    })
+    .then(text => URL.createObjectURL(new Blob([b64ToBytes(text)], { type: 'video/mp4' })));
+  videoBlobUrls.set(path, p);
+  p.catch(() => { if (videoBlobUrls.get(path) === p) videoBlobUrls.delete(path); });
+  return p;
+}
+/** 영상을 못 보여 줄 때: 상자를 그 종목의 자세 이미지 블록으로 바꾼다. 이미지 매핑이 없으면 상자를 숨긴다.
+ *  받기 실패(hydrateGuideVideos)와 재생 실패(onGuideMediaError)가 같이 쓴다. 영상 요소를 먼저 떼어 내므로
+ *  같은 영상에 두 번 불려도 두 번째는 상자를 찾지 못해 아무 일도 하지 않는다(폴백 중복 방지). */
+function guideVideoFallback(video) {
+  const box = video.parentNode;
+  video.remove();
+  if (!box || !box.classList || !box.classList.contains('guide-video')) return;
+  const html = guideImagesHtml(exById(box.dataset && box.dataset.id));
+  if (html) box.outerHTML = html;
+  else box.hidden = true;
+}
+/** root 안의 영상 요소(video.guide-vid[data-b64])에 영상을 채운다. 화면을 그린 직후(render, openSheet)에 부른다.
+ *  - 성공: blob URL을 src로 넣고 재생한다. 자동 재생 속성이 있어도 나중에 넣은 src는 play()를 불러야 확실하다(소리가 없어 허용된다).
+ *    controls 모드("움직임 줄이기")에서는 자동 재생하지 않는다.
+ *  - 실패(오프라인·404·디코딩 오류): 자세 이미지로 바꾼다. 받은 뒤의 재생 오류는 error 이벤트로 onGuideMediaError가 처리한다.
+ *  - 받는 사이 화면이 바뀌어 요소가 떨어져 나갔으면 아무것도 하지 않는다(받은 영상은 캐시에 남는다). */
+function hydrateGuideVideos(root) {
+  if (!root || !root.querySelectorAll) return;
+  root.querySelectorAll('video.guide-vid[data-b64]').forEach(video => {
+    const path = video.dataset.b64;
+    video.removeAttribute('data-b64');            // 같은 요소를 두 번 처리하지 않는다
+    videoBlobUrl(path).then(url => {
+      if (!video.isConnected) return;
+      video.muted = true;                         // 소리 없는 영상만 자동 재생이 허용된다(속성이 있어도 한 번 더 확실히)
+      video.src = url;
+      if (video.controls) return;
+      const playing = video.play();
+      // 자동 재생이 막힌 기기(절전 모드 등)에서는 멈춘 화면만 남지 않게 재생 버튼을 보여 준다. 그 밖의 거절(화면 전환 등)은 무시.
+      if (playing && playing.catch) playing.catch(err => { if (err && err.name === 'NotAllowedError') video.controls = true; });
+    }, () => {
+      if (video.isConnected) guideVideoFallback(video);
+    });
+  });
+}
+/** 가이드 맨 위 블록: 영상이 있는 종목은 영상, 없으면 자세 이미지(둘 다 없으면 빈 문자열). */
+function guideMediaHtml(e) {
+  return guideVideoHtml(e) || guideImagesHtml(e);
+}
+/** 영상 재생 실패·자세 이미지 로드 실패(오프라인·404·재생 불가 등): 깨진 아이콘이나 빈 상자가 남지 않게 한다.
+ *  - 영상(받은 뒤 디코딩·재생 오류): guideVideoFallback으로 자세 이미지 블록으로 바꾼다. 받기 실패는 hydrateGuideVideos가 같은 함수로 처리한다.
+ *  - 이미지: 실패한 장은 지우고, 한 장이 남으면 그 장만 정적으로(.single), 둘 다 실패하면 블록 전체를 숨긴다.
  *  error 이벤트는 버블링하지 않으므로 document에서 캡처 단계로 받는다(화면을 다시 그려도 다시 달 필요가 없다). */
-function onGuideImgError(ev) {
-  const img = ev && ev.target;
-  if (!img || img.tagName !== 'IMG' || !img.classList || !img.classList.contains('guide-pic')) return;
-  const box = img.parentNode;
-  img.remove();
+function onGuideMediaError(ev) {
+  const el = ev && ev.target;
+  if (!el || !el.classList) return;
+  const box = el.parentNode;
+  if (el.tagName === 'VIDEO' && el.classList.contains('guide-vid')) { guideVideoFallback(el); return; }
+  if (el.tagName !== 'IMG' || !el.classList.contains('guide-pic')) return;
+  el.remove();
   if (!box || !box.classList || !box.classList.contains('guide-img')) return;
   if (box.querySelector('img.guide-pic')) box.classList.add('single');
   else box.hidden = true;
 }
-/** 운동 방법 본문. 종목 상세와 운동 중 시트가 같이 쓴다. e(종목)를 주면 맨 위에 자세 이미지를 넣는다. */
+/** 운동 방법 본문. 종목 상세와 운동 중 시트가 같이 쓴다. e(종목)를 주면 맨 위에 영상(없으면 자세 이미지)을 넣는다. */
 function guideHtml(g, e) {
   const li = t => '<li>' + esc(t) + '</li>';
-  return '<div class="guide">' + (e ? guideImagesHtml(e) : '') +
+  return '<div class="guide">' + (e ? guideMediaHtml(e) : '') +
     '<div class="guide-sec"><h3>자극 부위</h3><p><b>주동근</b> ' + esc(g.primary) + '</p><p><b>보조근</b> ' + esc(g.secondary) + '</p></div>' +
     '<div class="guide-sec"><h3>준비 자세</h3><p>' + esc(g.setup) + '</p></div>' +
     '<div class="guide-sec"><h3>동작 순서</h3><ol>' + g.steps.map(li).join('') + '</ol></div>' +
@@ -2507,7 +2623,7 @@ function bindEvents() {
     }
   });
   window.addEventListener('pagehide', () => { if (S.active) saveActive(); });
-  document.addEventListener('error', onGuideImgError, true);   // 이미지 error는 버블링하지 않는다 → 캡처
+  document.addEventListener('error', onGuideMediaError, true);   // 영상·이미지 error는 버블링하지 않는다 → 캡처
   window.addEventListener('error', e => { if (e && e.message) showBanner('오류가 발생했습니다: ' + e.message); });
   window.addEventListener('unhandledrejection', e => { reportError(e.reason); });
 }

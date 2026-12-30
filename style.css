@@ -199,8 +199,15 @@ body.in-workout #tabs { display: none; }
 @keyframes guide-pic-swap { 0%, 40% { opacity: 0; } 50%, 90% { opacity: 1; } 100% { opacity: 0; } }
 /* 움직임 줄이기: 첫 장만(둘째 장은 받지도 않는다). */
 @media (prefers-reduced-motion: reduce) { .guide-pic-b { display: none; animation: none; } }
-/* 한 장만 로드된 경우(app.js onGuideImgError): 남은 한 장을 정적으로. 위 규칙들보다 뒤에 두어 이긴다. */
+/* 한 장만 로드된 경우(app.js onGuideMediaError): 남은 한 장을 정적으로. 위 규칙들보다 뒤에 두어 이긴다. */
 .guide-img.single .guide-pic { display: block; opacity: 1; animation: none; }
+/* 운동 방법 영상: 영상이 있는 종목은 자세 이미지 대신 같은 자리에 넣는다. 원본은 세로 480×854.
+   재생 버튼이 없는 자동 재생 영상은 누르기를 막는다(길게 눌러 뜨는 메뉴 방지). 움직임 줄이기면 controls가 붙어 누를 수 있다. */
+.guide-img.guide-video { max-width: 240px; aspect-ratio: 480 / 854; }
+.guide-vid { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.guide-vid:not([controls]) { pointer-events: none; }
+/* 영상을 받아 디코딩하는 동안(src가 아직 없음): 빈 재생 버튼이 보이지 않게 영상 요소를 감춘다. 고정 비율 상자(배경색)만 자리를 지킨다. */
+.guide-vid:not([src]) { visibility: hidden; }
 .chips-set { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip-set { padding: 5px 10px; border-radius: 10px; background: var(--surface-2); font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .chip-set small { color: var(--muted); margin-left: 1px; }
