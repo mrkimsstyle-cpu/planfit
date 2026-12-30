@@ -5,7 +5,7 @@
  * 전략: 캐시 우선 응답 + 뒤에서 네트워크로 갱신(stale-while-revalidate).
  *       온라인이면 고친 파일이 "다음 실행"부터 반영된다. */
 const CACHE_PREFIX = 'planfit-proto-';
-const CACHE_VERSION = CACHE_PREFIX + 'v0.1.1';
+const CACHE_VERSION = CACHE_PREFIX + 'v0.2.0';
 
 const ASSETS = [
   './',
@@ -13,7 +13,6 @@ const ASSETS = [
   './style.css',
   './app.js',
   './manifest.json',
-  './icon.svg',
   './icon.svg',
 ];
 const ASSET_URLS = ASSETS.map(u => new URL(u, self.location).href);

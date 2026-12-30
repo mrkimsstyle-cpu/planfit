@@ -179,6 +179,17 @@ body.in-workout #tabs { display: none; }
 .rec { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: var(--radius); background: var(--surface); }
 .rec-date { font-size: 13px; color: var(--muted); }
 .rec-date b { color: var(--text); font-size: 15px; }
+
+/* ---------- 운동 방법 ---------- */
+.guide { display: flex; flex-direction: column; gap: 14px; padding: 14px; border-radius: var(--radius); background: var(--surface); font-size: 16px; line-height: 1.55; }
+.sheet .guide { background: var(--surface-2); }
+.guide-sec { display: flex; flex-direction: column; gap: 4px; }
+.guide h3 { font-size: 13px; font-weight: 700; color: var(--accent); letter-spacing: .02em; }
+.guide p b { display: inline-block; min-width: 3.6em; color: var(--muted); font-size: 14px; font-weight: 600; }
+.guide ol, .guide ul { margin: 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: 4px; }
+.guide ol { list-style: decimal; }
+.guide ul { list-style: disc; }
+.guide li::marker { color: var(--muted); }
 .chips-set { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip-set { padding: 5px 10px; border-radius: 10px; background: var(--surface-2); font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .chip-set small { color: var(--muted); margin-left: 1px; }
@@ -241,7 +252,10 @@ body.in-workout #tabs { display: none; }
 .wk-chip.add .ic { width: 20px; height: 20px; }
 .wk-panel { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px var(--pad) 20px; display: flex; flex-direction: column; gap: 12px; }
 .wk-panel > * { flex: none; }
+.wk-head { display: flex; align-items: center; gap: 12px; }
+.wk-head-t { flex: 1; min-width: 0; }
 .wk-head h2 { font-size: 22px; letter-spacing: -.02em; }
+.wk-head > .btn { flex: none; }
 .last { font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 .sug { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 12px 14px; border-radius: var(--radius); background: var(--accent-soft); border: 1px solid rgba(182, 242, 60, .4); }
