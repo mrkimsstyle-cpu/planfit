@@ -6,7 +6,7 @@
  *       온라인이면 고친 파일이 "다음 실행"부터 반영된다.
  * 예외: 자세 이미지(외부)와 운동 영상(./videos/*.mp4.b64)은 별도 캐시에 런타임 캐시한다(아래 IMAGE_CACHE, VIDEO_CACHE). */
 const CACHE_PREFIX = 'planfit-proto-';
-const CACHE_VERSION = CACHE_PREFIX + 'v0.5.0';
+const CACHE_VERSION = CACHE_PREFIX + 'v0.6.0';
 
 /* 자세 이미지(free-exercise-db, raw.githubusercontent.com) 런타임 캐시.
  * 앱 버전과 무관하게 유지한다: CACHE_VERSION을 올려도 activate에서 지우지 않는다(다시 받지 않게).
