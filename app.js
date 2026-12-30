@@ -21,7 +21,7 @@
 
 /* ---------- 1. 상수 ---------- */
 const APP_ID = 'planfit-proto';
-const APP_VERSION = '0.2.0';
+const APP_VERSION = '0.3.0';
 const SCHEMA = 1;
 const DB_NAME = 'planfit-proto-db';
 const DB_VERSION = 1;
@@ -513,6 +513,71 @@ function guideFor(ex) {
   return Object.prototype.hasOwnProperty.call(EXERCISE_GUIDES, ex) ? EXERCISE_GUIDES[ex] : null;
 }
 
+/* 자세 이미지(시작/끝 2장). 기본 종목 id → free-exercise-db 종목 id.
+ * 이미지는 저장소에 넣지 않고 raw.githubusercontent.com URL로만 참조한다(서비스워커가 런타임 캐시).
+ * DB의 JSON은 Unlicense지만 이미지 저작권은 보장되지 않는다(개인용 전제). 매핑 근거: reviews/guide_images_mapping.md
+ * 매핑을 고치면 python3 tools/check_guide_images.py 로 DB 존재·HTTP 200·가로세로를 다시 확인한다. */
+const EXERCISE_IMAGE_BASE = 'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/';
+const EXERCISE_IMAGES = {
+  /* 가슴 */
+  'ex-01': 'Barbell_Bench_Press_-_Medium_Grip',
+  'ex-02': 'Incline_Dumbbell_Press',
+  'ex-03': 'Leverage_Chest_Press',
+  'ex-04': 'Butterfly',
+  'ex-05': 'Cable_Crossover',
+  'ex-06': 'Dips_-_Chest_Version',
+  /* 등 */
+  'ex-07': 'Wide-Grip_Lat_Pulldown',
+  'ex-08': 'Seated_Cable_Rows',
+  'ex-09': 'Bent_Over_Barbell_Row',
+  'ex-10': 'One-Arm_Dumbbell_Row',
+  'ex-11': 'Band_Assisted_Pull-Up',
+  'ex-12': 'Straight-Arm_Pulldown',
+  'ex-13': 'Hyperextensions_Back_Extensions',
+  /* 하체 */
+  'ex-14': 'Barbell_Squat',
+  'ex-15': 'Leg_Press',
+  'ex-16': 'Leg_Extensions',
+  'ex-17': 'Lying_Leg_Curls',
+  'ex-18': 'Romanian_Deadlift',
+  'ex-19': 'Dumbbell_Lunges',
+  'ex-20': 'Thigh_Abductor',
+  'ex-21': 'Standing_Calf_Raises',
+  /* 어깨 */
+  'ex-22': 'Standing_Military_Press',
+  'ex-23': 'Seated_Dumbbell_Press',
+  'ex-24': 'Leverage_Shoulder_Press',
+  'ex-25': 'Side_Lateral_Raise',
+  'ex-26': 'Reverse_Machine_Flyes',
+  'ex-27': 'Face_Pull',
+  /* 팔 */
+  'ex-28': 'EZ-Bar_Curl',
+  'ex-29': 'Hammer_Curls',
+  'ex-30': 'Triceps_Pushdown',
+  'ex-31': 'Lying_Triceps_Press',
+  'ex-32': 'Standing_Dumbbell_Triceps_Extension',
+  /* 코어 */
+  'ex-33': 'Ab_Crunch_Machine',
+  'ex-34': 'Hanging_Leg_Raise',
+  'ex-35': 'Crunches',
+  'ex-36': 'Standing_Cable_Wood_Chop',
+};
+/* 원본이 세로 사진(850×1275)인 종목. 나머지는 가로(850×567)라 3:2 상자를 쓴다. */
+const EXERCISE_IMAGES_PORTRAIT = ['ex-11', 'ex-36'];
+
+/** 자세 이미지 URL [시작, 끝] 조회. guideFor와 같은 규칙: 종목 id 또는 종목 객체, 직접 추가한 종목·없는 id는 null. */
+function imageUrlsFor(ex) {
+  if (ex == null) return null;
+  if (typeof ex === 'object') {
+    if (ex.custom) return null;
+    ex = ex.id;
+  }
+  if (typeof ex !== 'string') return null;
+  if (!Object.prototype.hasOwnProperty.call(EXERCISE_IMAGES, ex)) return null;
+  const dir = EXERCISE_IMAGE_BASE + EXERCISE_IMAGES[ex] + '/';
+  return [dir + '0.jpg', dir + '1.jpg'];
+}
+
 /* ---------- 2. 순수 로직 ---------- */
 function round2(n) { return Math.round(n * 100) / 100; }
 function clamp(n, lo, hi) { return Math.min(hi, Math.max(lo, n)); }
@@ -719,7 +784,8 @@ function validateBackup(obj) {
 /* 노드에서 순수 로직만 테스트할 수 있게 내보낸다. 브라우저에서는 아래 UI 코드가 실행된다. */
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
-    APP_ID, SCHEMA, PARTS, DEFAULT_EXERCISES, seedExercises, EXERCISE_GUIDES, guideFor, round2, fmtKg, parseWeight, parseReps,
+    APP_ID, SCHEMA, PARTS, DEFAULT_EXERCISES, seedExercises, EXERCISE_GUIDES, guideFor,
+    EXERCISE_IMAGE_BASE, EXERCISE_IMAGES, EXERCISE_IMAGES_PORTRAIT, imageUrlsFor, round2, fmtKg, parseWeight, parseReps,
     remainingMs, fmtClock, fmtElapsed, fmtDur, dateKey, evaluateProgression, buildPrefillSets, validateBackup,
   };
 }
@@ -1529,10 +1595,32 @@ function exerciseRowHtml(e, last, selected) {
     '<span class="row-sub">' + esc(e.part) + (at ? ' · 최근 ' + fmtDate(at) : '') + (e.custom ? ' · 직접 추가' : '') + '</span></button>' +
     '<button class="icon-btn star' + (e.favorite ? ' on' : '') + '" data-act="ex-fav" data-id="' + esc(e.id) + '" aria-pressed="' + !!e.favorite + '" aria-label="즐겨찾기">' + icon('star') + '</button></div>';
 }
-/** 운동 방법 본문. 종목 상세와 운동 중 시트가 같이 쓴다. */
-function guideHtml(g) {
+/** 자세 이미지 블록(시작/끝 2장을 겹쳐 놓고 CSS 애니메이션으로 번갈아 보인다. JS 타이머 없음).
+ *  로드 실패는 onGuideImgError가 처리한다. 매핑이 없는 종목은 빈 문자열. */
+function guideImagesHtml(e) {
+  const urls = imageUrlsFor(e);
+  if (!urls) return '';
+  const img = (cls, url, label) => '<img class="guide-pic ' + cls + '" src="' + esc(url) + '" alt="' + esc(e.name + ' ' + label) + '"' +
+    ' loading="lazy" decoding="async" referrerpolicy="no-referrer" draggable="false">';
+  return '<div class="guide-img' + (EXERCISE_IMAGES_PORTRAIT.indexOf(e.id) >= 0 ? ' portrait' : '') + '">' +
+    img('guide-pic-a', urls[0], '시작 자세') + img('guide-pic-b', urls[1], '끝 자세') + '</div>';
+}
+/** 자세 이미지 로드 실패(오프라인·404 등): 깨진 아이콘이나 빈 상자가 남지 않게 한다.
+ *  실패한 장은 지우고, 한 장이 남으면 그 장만 정적으로(.single), 둘 다 실패하면 블록 전체를 숨긴다.
+ *  error 이벤트는 버블링하지 않으므로 document에서 캡처 단계로 받는다(화면을 다시 그려도 다시 달 필요가 없다). */
+function onGuideImgError(ev) {
+  const img = ev && ev.target;
+  if (!img || img.tagName !== 'IMG' || !img.classList || !img.classList.contains('guide-pic')) return;
+  const box = img.parentNode;
+  img.remove();
+  if (!box || !box.classList || !box.classList.contains('guide-img')) return;
+  if (box.querySelector('img.guide-pic')) box.classList.add('single');
+  else box.hidden = true;
+}
+/** 운동 방법 본문. 종목 상세와 운동 중 시트가 같이 쓴다. e(종목)를 주면 맨 위에 자세 이미지를 넣는다. */
+function guideHtml(g, e) {
   const li = t => '<li>' + esc(t) + '</li>';
-  return '<div class="guide">' +
+  return '<div class="guide">' + (e ? guideImagesHtml(e) : '') +
     '<div class="guide-sec"><h3>자극 부위</h3><p><b>주동근</b> ' + esc(g.primary) + '</p><p><b>보조근</b> ' + esc(g.secondary) + '</p></div>' +
     '<div class="guide-sec"><h3>준비 자세</h3><p>' + esc(g.setup) + '</p></div>' +
     '<div class="guide-sec"><h3>동작 순서</h3><ol>' + g.steps.map(li).join('') + '</ol></div>' +
@@ -1541,7 +1629,7 @@ function guideHtml(g) {
 }
 function guideSheetHtml(e, g) {
   return '<div class="sheet-head"><h2>' + esc(e.name) + ' · 운동 방법</h2><button class="btn sm" data-act="sheet-close">닫기</button></div>' +
-    guideHtml(g) +
+    guideHtml(g, e) +
     '<button class="btn primary block" data-act="sheet-close">닫고 기록 계속하기</button>';
 }
 function exerciseDetailHtml(e) {
@@ -1557,7 +1645,7 @@ function exerciseDetailHtml(e) {
     '<div><small>기록</small><b>' + hist.length + '회</b></div></div>' +
     '<div class="row-btns"><button class="btn" data-act="ex-edit" data-id="' + esc(e.id) + '">수정</button>' +
     (e.custom ? '<button class="btn danger" data-act="ex-del" data-id="' + esc(e.id) + '">삭제</button>' : '') + '</div>' +
-    (guide ? '<h2>운동 방법</h2>' + guideHtml(guide) : '') +
+    (guide ? '<h2>운동 방법</h2>' + guideHtml(guide, e) : '') +
     '<h2>최근 기록</h2>' + exerciseRecordsHtml(e.id, 12);
 }
 function exerciseFormHtml(e) {
@@ -2419,6 +2507,7 @@ function bindEvents() {
     }
   });
   window.addEventListener('pagehide', () => { if (S.active) saveActive(); });
+  document.addEventListener('error', onGuideImgError, true);   // 이미지 error는 버블링하지 않는다 → 캡처
   window.addEventListener('error', e => { if (e && e.message) showBanner('오류가 발생했습니다: ' + e.message); });
   window.addEventListener('unhandledrejection', e => { reportError(e.reason); });
 }

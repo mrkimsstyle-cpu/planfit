@@ -4,6 +4,7 @@
 서버·회원가입 없이 폰 안(IndexedDB)에만 저장하고, 한 번 열어 두면 오프라인에서도 실행됩니다.
 
 - 빌드 도구 없음, 바닐라 JS, 외부 CDN·폰트 없음
+- 외부 요청은 운동 방법의 자세 이미지(free-exercise-db, GitHub raw)뿐입니다. 운동 기록은 어디로도 보내지 않습니다.
 - 접힌 화면(커버): 1열 + 큰 버튼 / 펼친 화면(너비 600px 이상): 목록 + 상세 2열
 
 > **검증 상태를 먼저 밝힙니다.** 이 코드는 브라우저가 없는 환경에서 작성했습니다.
@@ -19,11 +20,12 @@
 | `app.js` | 앱 전체: 로직, IndexedDB, 타이머, 화면 그리기 |
 | `style.css` | 어두운 테마, 반응형(커버 1열 / 펼침 2열) |
 | `manifest.json`, `icon-192.png`, `icon-512.png` | 홈 화면 설치용 |
-| `sw.js` | 서비스워커(정적 파일 프리캐시, 오프라인 실행) |
+| `sw.js` | 서비스워커(정적 파일 프리캐시, 오프라인 실행, 자세 이미지 런타임 캐시) |
 | `tests/logic.test.js` | 순수 로직 테스트(증량 판정, 기본 채움, 백업 검증, 타이머 계산) |
 | `tests/smoke.test.js` | 가짜 DOM/IndexedDB로 주요 흐름을 끝까지 돌려 보는 테스트 |
 | `tools/make_icons.py` | 아이콘 PNG 생성(파이썬 표준 라이브러리만) |
-| `tools/check_static.py` | 참조 파일이 모두 내려오는지, 프리캐시 누락·외부 URL이 없는지 점검 |
+| `tools/check_static.py` | 참조 파일이 모두 내려오는지, 프리캐시 누락·허용 목록 밖 외부 URL이 없는지 점검 |
+| `tools/check_guide_images.py` | 자세 이미지 매핑 점검(네트워크 필요): DB id 존재, 이미지 2장, 모든 URL HTTP 200 |
 
 ## 실행 방법 (PC)
 
@@ -41,9 +43,10 @@ PC 크롬에서 폴드 화면을 흉내 내려면 개발자 도구(F12) → 기�
 
 ```bash
 node --check app.js && node --check sw.js   # 문법
-node tests/logic.test.js                    # 로직 18개
-node tests/smoke.test.js                    # 흐름 21개
+node tests/logic.test.js                    # 로직 31개
+node tests/smoke.test.js                    # 흐름 30개
 python3 tools/check_static.py               # 정적 파일 점검
+python3 tools/check_guide_images.py         # 자세 이미지 매핑 점검(네트워크 필요, 매핑을 고쳤을 때)
 ```
 
 ## 폴드8에서 여는 법
@@ -85,7 +88,8 @@ Termux에서 `pkg install python` 후 이 폴더에서 `python -m http.server 80
 4. **종료**: 완료한 세트만 기록으로 저장됩니다. 미완료 세트 수를 알려 준 뒤 저장합니다.
 5. **히스토리**: 날짜별 세션 목록과 종목별 최근 기록.
 6. **설정**: 휴식 시간, 소리·진동·화면 켜짐 유지·알림, 백업.
-7. **운동 방법**: 기본 종목 36개는 종목 상세의 "운동 방법" 섹션과 운동 화면 종목 이름 옆 "운동 방법" 버튼(시트)에서 자극 부위·준비 자세·동작 순서·호흡·주의점을 볼 수 있습니다(텍스트만, 직접 추가한 종목은 표시 안 함. 내용은 `app.js`의 `EXERCISE_GUIDES` 상수라 DB·백업 형식은 그대로).
+7. **운동 방법**: 기본 종목 36개는 종목 상세의 "운동 방법" 섹션과 운동 화면 종목 이름 옆 "운동 방법" 버튼(시트)에서 자극 부위·준비 자세·동작 순서·호흡·주의점을 볼 수 있습니다(직접 추가한 종목은 표시 안 함. 내용은 `app.js`의 `EXERCISE_GUIDES` 상수라 DB·백업 형식은 그대로).
+8. **자세 이미지**: 운동 방법 맨 위에 시작/끝 자세 사진 2장이 약 1초씩 번갈아 보입니다(기본 종목 36개 전부, 출처 [free-exercise-db](https://github.com/yuhonas/free-exercise-db)). 이미지는 저장소에 넣지 않고 GitHub raw 주소로만 참조하며, 한 번 본 종목은 서비스워커가 캐시해 오프라인에서도 나옵니다. 처음 보는 종목인데 오프라인이거나 이미지를 못 받으면 이미지만 숨기고 글은 그대로 보여 줍니다. "움직임 줄이기" 설정이 켜져 있으면 첫 장만 보입니다. **이미지 저작권은 보장되지 않습니다**(DB의 JSON만 Unlicense). 개인용 전제이며, 매핑 표와 주의 사항은 `reviews/guide_images_mapping.md`에 있습니다.
 
 ## 핵심 설계
 
@@ -129,7 +133,8 @@ Termux에서 `pkg install python` 후 이 폴더에서 `python -m http.server 80
 
 ### 서비스워커
 
-- 캐시 이름: `planfit-proto-v0.2.0` (`sw.js`의 `CACHE_VERSION`). 캐시 우선 응답 + 뒤에서 네트워크로 갱신.
+- 캐시 이름: `planfit-proto-v0.3.0` (`sw.js`의 `CACHE_VERSION`). 캐시 우선 응답 + 뒤에서 네트워크로 갱신.
+- 자세 이미지 캐시: `planfit-proto-images-v1` (`sw.js`의 `IMAGE_CACHE`). 캐시 우선, 없으면 받아서 저장(정상 응답만). `CACHE_VERSION`을 올려도 지우지 않으므로 받아 둔 이미지는 앱을 고쳐도 남습니다(36종목 전부 약 5MB). 비우려면 크롬의 사이트 저장공간 삭제를 쓰되, **운동 기록(IndexedDB)도 함께 지워지므로 먼저 백업**하세요.
 - **파일을 고쳤을 때**: 온라인 상태로 앱을 한 번 열면 뒤에서 새 파일을 받아 두고, **그다음 실행**부터 반영됩니다. 확실히 하려면 `CACHE_VERSION`을 올리세요(`app.js`의 `APP_VERSION`도 함께).
 
 ## 타이머 실측 방법 (3조건)
@@ -175,6 +180,7 @@ Termux에서 `pkg install python` 후 이 폴더에서 `python -m http.server 80
 
 - 실제 브라우저에서 실행해 보지 않았습니다. 화면 배치(커버/펼침), 터치 반응, 스크롤, 키패드 입력, 뒤로가기 동작은 코드로만 작성된 상태입니다.
 - 서비스워커 등록·오프라인 실행, 홈 화면 설치, Wake Lock, WebAudio 비프, 진동, 알림, `storage.persist()`, 파일 다운로드/선택은 실기기 확인이 필요합니다.
+- 자세 이미지는 주소가 살아 있는지(72개 모두 HTTP 200)와 DB의 종목 이름·기구·주동근이 맞는지만 확인했습니다. **사진을 눈으로 보지 못했고**, 번갈아 보이는 애니메이션·세로 사진 배치·로드 실패 시 숨김·오프라인 캐시는 기기에서 확인해야 합니다.
 - 흐름 테스트(`tests/smoke.test.js`)는 직접 만든 가짜 DOM/IndexedDB 위에서 돕니다. 로직과 저장 순서는 확인하지만 진짜 IndexedDB나 진짜 DOM 이벤트를 대신하지는 못합니다.
 
 **구조상 한계**
